@@ -36,17 +36,25 @@ export const config = {
     host: process.env.UNIFI_HOST ?? "",
     user: process.env.UNIFI_USER ?? "",
     password: process.env.UNIFI_PW ?? "",
+    // Optional UniFi API key (Settings -> Control Plane -> Integrations). When
+    // set, sent as X-API-KEY on every request and the login/cookie/CSRF flow is skipped.
+    apiKey: process.env.UNIFI_API_KEY ?? "",
     site: process.env.UNIFI_SITE ?? "default",
+    // zone_policy (default): per-kid v2 firewall policy (Internal -> External BLOCK) on the
+    //   zone-based firewall of a UDM/UXG/UCG, sourced from the kid's IP address group
+    //   (kid_ips table). Policy `chorepass:<slug>_block` is created disabled if missing,
+    //   then toggled. Kid stays on LAN; internet egress is dropped at the gateway.
     // firewall_rule: classic Firewall Rule + Firewall Group keyed on the kid's
     //   static IPs (kid_ips table). Default-deny WAN_OUT from those IPs — kid
     //   stays on LAN and can reach chorepass, internet is dropped at the USG.
-    //   Works on legacy USG (compiles to iptables); preferred on this deployment.
+    //   Works on legacy USG (compiles to iptables); legacy rules are unused on a zone-based UDM.
     // traffic_rule: toggle a per-kid Traffic Rule (kid stays on Wi-Fi, only internet drops).
     //   Requires a modern UniFi Cloud Gateway (UDM/UXG/UCG). USG (legacy) accepts the
     //   API call but the gateway silently does not enforce — use `firewall_rule` instead.
     // mac_block: legacy per-MAC `cmd/stamgr block-sta` (disconnects from Wi-Fi entirely).
     // none: skip UniFi entirely; Pi-hole is the only enforcement layer.
-    enforcementMode: (process.env.UNIFI_ENFORCEMENT_MODE ?? "firewall_rule") as
+    enforcementMode: (process.env.UNIFI_ENFORCEMENT_MODE ?? "zone_policy") as
+      | "zone_policy"
       | "firewall_rule"
       | "traffic_rule"
       | "mac_block"

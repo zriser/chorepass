@@ -8,11 +8,12 @@
 #   PARENT_PIN_DEFAULT    seed PIN, only used on first boot to hash into the DB
 #   PIHOLE_HOST           e.g. https://192.168.1.254
 #   PIHOLE_PW             Pi-hole v6 application password
-#   UNIFI_HOST            e.g. https://192.168.1.10
-#   UNIFI_USER            UniFi local-admin username (chore-bot)
-#   UNIFI_PW              UniFi local-admin password
+#   UNIFI_HOST            e.g. https://192.168.1.1 (the UDM Pro)
 #
-# Compose will refuse to start if any of these are unset/empty
+# UniFi auth (set ONE): UNIFI_API_KEY (recommended; dedicated UniFi API key), or
+# UNIFI_USER + UNIFI_PW (local-admin cookie login fallback).
+#
+# Compose will refuse to start if any of the required ones are unset/empty
 # (the ${VAR:?msg} form fails fast with a clear error).
 services:
   chore-app:
@@ -32,10 +33,10 @@ services:
       PIHOLE_UNBLOCKED_GROUP: Kids_Unblocked
       PIHOLE_BLOCKED_GROUP: Kids_Blocked
       UNIFI_SITE: default
-      # firewall_rule | traffic_rule | mac_block | none. Defaults to firewall_rule —
-      # works on legacy USG and UDM-line gateways alike (classic Firewall Rule + Group
-      # keyed on per-kid static IPs). Override via Portainer stack env vars if needed.
-      UNIFI_ENFORCEMENT_MODE: ${UNIFI_ENFORCEMENT_MODE:-firewall_rule}
+      # zone_policy | firewall_rule | traffic_rule | mac_block | none. Defaults to
+      # zone_policy — per-kid v2 firewall policy on a zone-based UDM/UXG/UCG, keyed on
+      # per-kid static IPs. firewall_rule is the legacy USG mode. Override via stack env vars.
+      UNIFI_ENFORCEMENT_MODE: ${UNIFI_ENFORCEMENT_MODE:-zone_policy}
 
       # Secrets — must be supplied via Portainer stack env vars
       SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required}
@@ -43,5 +44,6 @@ services:
       PIHOLE_HOST: ${PIHOLE_HOST:?PIHOLE_HOST is required}
       PIHOLE_PW: ${PIHOLE_PW:?PIHOLE_PW is required}
       UNIFI_HOST: ${UNIFI_HOST:?UNIFI_HOST is required}
-      UNIFI_USER: ${UNIFI_USER:?UNIFI_USER is required}
-      UNIFI_PW: ${UNIFI_PW:?UNIFI_PW is required}
+      UNIFI_API_KEY: ${UNIFI_API_KEY:-}
+      UNIFI_USER: ${UNIFI_USER:-}
+      UNIFI_PW: ${UNIFI_PW:-}

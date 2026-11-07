@@ -11,16 +11,22 @@
 - `src/db.ts` — better-sqlite3 singleton; WAL mode, FK enforcement, migration runner
 
 ## UniFi enforcement modes (UNIFI_ENFORCEMENT_MODE)
-Three strategies, each with different hardware requirements — see `server/src/config.ts` for the full comment:
+Five strategies, each with different hardware requirements — see `server/src/config.ts` for the full comment:
 
 | Mode | Mechanism | Hardware |
 |---|---|---|
-| `firewall_rule` | Classic Firewall Group (IPs) + WAN_OUT drop rule | USG + all modern gateways — **default** |
+| `zone_policy` | Classic Firewall Group (IPs) + v2 firewall policy Internal→External BLOCK | UDM/UXG/UCG on zone-based firewall — **default** |
+| `firewall_rule` | Classic Firewall Group (IPs) + WAN_OUT drop rule | Legacy USG (unused on a zone-based UDM) |
 | `traffic_rule` | v2 Traffic Rule toggle | UDM/UXG/UCG only — **silent no-op on USG** |
 | `mac_block` | `cmd/stamgr block-sta` (disconnects Wi-Fi) | Any UniFi AP |
 | `none` | Skip UniFi; Pi-hole only | — |
 
 **Never make `traffic_rule` the default** — it silently no-ops on legacy USG hardware.
+
+## zone_policy specifics
+- Policy `chorepass:<slug>_block` (v2 `firewall-policies`); zone ids resolved from `firewall/zone` by `zone_key`; duplicates by name -> error, nothing deleted; PUT round-trips the full object
+- Auth: `UNIFI_API_KEY` -> `X-API-KEY`, no login/cookie/CSRF; user/password is the fallback
+- Unit tests (mocked fetch): `npm --prefix server test`
 
 ## firewall_rule specifics (gotchas)
 - Keyed on `kid_ips` table (static IPs), not MACs — kid must have IPs configured or gate returns `ok:false`
