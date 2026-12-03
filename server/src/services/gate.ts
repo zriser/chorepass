@@ -70,7 +70,14 @@ async function applyUnifi(
   if (mode === "none") {
     return { ok: null, errors: [] };
   }
-  if (mode === "firewall_rule") {
+  if (mode === "zone_policy") {
+    // ruleIndex is meaningless here: the UDM assigns policy ordering itself.
+    const r =
+      action === "block"
+        ? await unifi.enableZonePolicyBlockForSlug(kid.slug, ips)
+        : await unifi.disableZonePolicyBlockForSlug(kid.slug);
+    if (!r.ok) errors.push(`chorepass:${kid.slug}_block: ${r.error ?? "unknown"}`);
+  } else if (mode === "firewall_rule") {
     // Each kid needs a distinct firewall rule_index — the USG rejects a second
     // rule at an already-used index (api.err.FirewallRuleIndexExisted).
     const ruleIndex = String(CHOREPASS_RULE_INDEX_BASE + kid.id);
@@ -109,12 +116,12 @@ async function applyToKid(
   const macs = getMacsForKid(kidId);
   const ips = getIpsForKid(kidId);
   const mode = config.unifi.enforcementMode;
-  // firewall_rule mode is keyed on IPs; mac_block / traffic_rule / Pi-hole are keyed on MACs.
+  // firewall_rule / zone_policy modes are keyed on IPs; mac_block / traffic_rule / Pi-hole are keyed on MACs.
   // Require whichever identifier list the chosen mode needs.
-  const needsIps = mode === "firewall_rule";
-  const needsMacs = mode !== "firewall_rule" && mode !== "none";
+  const needsIps = mode === "firewall_rule" || mode === "zone_policy";
+  const needsMacs = !needsIps && mode !== "none";
   if (needsIps && ips.length === 0) {
-    const err = "no IPs configured for kid (firewall_rule mode)";
+    const err = `no IPs configured for kid (${mode} mode)`;
     logGate(kidId, action, source, null, null, err);
     return { ok: false, kidId, action, macs: 0, piholeOk: null, unifiOk: null, error: err };
   }

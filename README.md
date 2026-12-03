@@ -9,13 +9,14 @@ It is opinionated and homelab-shaped: it expects **Pi-hole v6** and a **UniFi OS
 Two enforcement layers, toggled together:
 
 - **Pi-hole** — a `Kids_Blocked` group with a deny-all blocklist. Each kid's MACs move between `Kids_Unblocked` and `Kids_Blocked`. Members get DNS-level NXDOMAIN for everything. This is the heavy hammer.
-- **UniFi** — one of four strategies, picked by `UNIFI_ENFORCEMENT_MODE`:
-  - `firewall_rule` *(default)* — classic Firewall Rule + Firewall Group keyed on each kid's static IPs. WAN_OUT drop rule on the kid's IP group when blocked, removed when unblocked. The kid stays on Wi-Fi and can still reach the chore-app on LAN; only internet egress is dropped at the gateway. **Works on all UniFi gateways including legacy USG**, because it compiles down to iptables on the gateway rather than relying on a UniFi OS feature. Requires per-kid static IPs configured in the **Kids** tab. Chorepass auto-creates the firewall group + rule on first block.
+- **UniFi** — one of five strategies, picked by `UNIFI_ENFORCEMENT_MODE`:
+  - `zone_policy` *(default)* — for UDM/UXG/UCG gateways on the **zone-based firewall**. Per-kid v2 firewall policy `chorepass:<slug>_block` (Internal → External, BLOCK) whose source is the kid's IP address group (`chorepass:<slug>_ips`); toggled on block/unblock. The kid stays on Wi-Fi and can still reach the chore-app on LAN; only internet egress is dropped. Requires per-kid static IPs in the **Kids** tab. Chorepass creates the group and the policy (disabled) on first block; if duplicate policies share the name it reports an error naming their ids and changes nothing.
+  - `firewall_rule` — legacy USG mode: classic Firewall Rule + Firewall Group keyed on each kid's static IPs. WAN_OUT drop rule on the kid's IP group when blocked, removed when unblocked. The kid stays on Wi-Fi and can still reach the chore-app on LAN; only internet egress is dropped at the gateway. **Works on all UniFi gateways including legacy USG**, because it compiles down to iptables on the gateway rather than relying on a UniFi OS feature. Requires per-kid static IPs configured in the **Kids** tab. Chorepass auto-creates the firewall group + rule on first block.
   - `traffic_rule` — toggle a per-kid Traffic Rule (`chorepass:<slug>`) that blocks internet only. The kid stays on Wi-Fi and can still reach the chore-app's UI to check off chores. **Requires a modern UniFi Cloud Gateway (UDM/UXG/UCG).** Legacy USG accepts the API call but never enforces — use `firewall_rule` instead.
   - `mac_block` — the controller's per-MAC `cmd/stamgr block-sta` flag. Disconnects the device from Wi-Fi entirely. Useful for a hard bedtime "device off" semantic. Works on all UniFi gateways including legacy USG.
   - `none` — skip the UniFi layer entirely; rely on Pi-hole alone. Accepts the tradeoff that a kid using DNS-over-HTTPS or iCloud Private Relay can bypass the gate (Pi-hole sees no queries to deny).
 
-> **Legacy USG.** The original UniFi Security Gateway line (UGW3 / USG-Pro-4 / USG-XG-8) **does not support v2 Traffic Rules** — `traffic_rule` mode appears to work in the logs but produces no actual gateway enforcement. Use `firewall_rule` (the default) on USG hardware. The classic Firewall Rules + Firewall Groups API the new mode targets *does* compile to iptables on USG.
+> **Legacy USG.** The original UniFi Security Gateway line (UGW3 / USG-Pro-4 / USG-XG-8) **does not support v2 Traffic Rules** — `traffic_rule` mode appears to work in the logs but produces no actual gateway enforcement. Use `firewall_rule` on USG hardware. The classic Firewall Rules + Firewall Groups API the new mode targets *does* compile to iptables on USG.
 
 If either layer fails the gate operation reports `ok: false` but the other layer is still applied, so partial failures degrade closed.
 
@@ -46,7 +47,7 @@ App listens on `:3000`. Point your reverse proxy at it (LAN-only access list str
 
 First boot:
 1. The `PARENT_PIN_DEFAULT` from your `.env` is hashed into the settings table — change it from the in-app **Settings** tab afterward.
-2. Add kids in the **Kids** tab. For each kid: name, slug (used in URLs), per-weekday bedtimes (each day can have its own time, or be left empty to skip a scheduled block), one or more device MACs (used by Pi-hole + bedtime MAC-block), and one or more device IPs (used by the daytime `firewall_rule` gate — required if `UNIFI_ENFORCEMENT_MODE=firewall_rule`; populate before the next scheduled enforcement or the gate will log a no-ops error for that kid).
+2. Add kids in the **Kids** tab. For each kid: name, slug (used in URLs), per-weekday bedtimes (each day can have its own time, or be left empty to skip a scheduled block), one or more device MACs (used by Pi-hole + bedtime MAC-block), and one or more device IPs (used by the daytime `firewall_rule` gate — required if `UNIFI_ENFORCEMENT_MODE` is `zone_policy` or `firewall_rule`; populate before the next scheduled enforcement or the gate will log a no-ops error for that kid).
 3. Add chores in the **Chores** tab and assign them to kids per weekday.
 4. Hand each kid the URL `https://<your-host>/kid/<slug>` — that's their view. There's no auth on the kid page; treat the slug like a shared secret.
 
@@ -62,11 +63,12 @@ All config is environment variables. See `.env.example` for the full list.
 | `PIHOLE_PW` | Pi-hole v6 application password (Settings → API) |
 | `PIHOLE_UNBLOCKED_GROUP` | Name of the unblocked group. Default `Kids_Unblocked` |
 | `PIHOLE_BLOCKED_GROUP` | Name of the blocked group. Default `Kids_Blocked` |
-| `UNIFI_HOST` | UniFi controller URL, e.g. `https://192.168.1.10` |
-| `UNIFI_USER` | Local-admin username (recommend a dedicated `chore-bot` account) |
-| `UNIFI_PW` | Password for that account |
+| `UNIFI_HOST` | UniFi controller URL, e.g. `https://192.168.1.1` (UDM Pro) |
+| `UNIFI_API_KEY` | *(recommended)* Dedicated UniFi API key, sent as `X-API-KEY`; when set, `UNIFI_USER`/`UNIFI_PW` are not used and no login happens |
+| `UNIFI_USER` | Fallback when no API key: local-admin username (recommend a dedicated `chore-bot` account) |
+| `UNIFI_PW` | Fallback when no API key: password for that account |
 | `UNIFI_SITE` | UniFi site identifier. Default `default` |
-| `UNIFI_ENFORCEMENT_MODE` | `firewall_rule` *(default)*, `traffic_rule`, `mac_block`, or `none`. Default works on USG and UDM-line gateways; pick `traffic_rule` only on UniFi OS hardware if you prefer the v2 API surface. See **How blocking works** above. |
+| `UNIFI_ENFORCEMENT_MODE` | `zone_policy` *(default; recommended on a zone-based UDM)*, `firewall_rule` (legacy USG), `traffic_rule`, `mac_block`, or `none`. See **How blocking works** above. |
 | `TZ` | Timezone for cron schedules. Default `America/New_York` |
 | `HISTORY_RETENTION_DAYS` | First-boot seed only for the in-app retention setting. Default `90`. After first boot, change it under Settings → history retention; the env var is ignored. |
 
@@ -92,9 +94,11 @@ The app resolves group IDs by name at runtime, so you can rename the groups via 
 
 ### UniFi setup
 
-1. In UniFi OS, create a local admin account (one that authenticates against the controller, not your Ubiquiti SSO) with network admin permissions on the site you'll target. The exact menu wording depends on firmware — look for "local-only" or "restricted" admin options. Recommended username: `chore-bot`.
+1. Recommended: in UniFi Network, create a dedicated API key (Settings → Control Plane → Integrations) and put it in the stack's `.env` as `UNIFI_API_KEY`. Otherwise (fallback) create a local admin account (one that authenticates against the controller, not your Ubiquiti SSO) with network admin permissions on the site you'll target. The exact menu wording depends on firmware — look for "local-only" or "restricted" admin options. Recommended username: `chore-bot`.
 2. Make sure the controller is reachable from the chore-app container over HTTPS. The app uses cookie-based auth and tolerates self-signed certs.
-3. **If `UNIFI_ENFORCEMENT_MODE=firewall_rule` (the default)**, there's no manual UniFi setup. Chorepass auto-creates the firewall group `chorepass:<slug>_ips` (address-group) and the WAN_OUT drop rule `chorepass:<slug>_block` on the first block attempt. You only need to enter each kid's static IPs in the **Kids** tab.
+3. **If `UNIFI_ENFORCEMENT_MODE=zone_policy` (the default)**, there's no manual UniFi setup. Chorepass auto-creates the address group `chorepass:<slug>_ips` and the zone policy `chorepass:<slug>_block` (Internal → External BLOCK) on the first block attempt, and resolves the zone ids from the controller. You only need to enter each kid's static IPs in the **Kids** tab.
+
+   **If `UNIFI_ENFORCEMENT_MODE=firewall_rule` (legacy USG)**, there's no manual UniFi setup either. Chorepass auto-creates the firewall group `chorepass:<slug>_ips` (address-group) and the WAN_OUT drop rule `chorepass:<slug>_block` on the first block attempt. You only need to enter each kid's static IPs in the **Kids** tab.
 
    Pick a static-IP strategy per device:
    - **Manual IP on the device** (most robust) — iOS: Wi-Fi → (i) on home network → Configure IP → Manual. Enter IP, subnet, router, DNS. Survives iOS updates re-enabling Private Wi-Fi Address.
@@ -155,7 +159,7 @@ Going out of town and don't want a kid dropped offline at bedtime? **Settings �
 - This app is intended to run **LAN-only**. Don't expose it publicly. There is no rate limiting, no MFA, and the kid pages have no auth at all (URL = the auth).
 - The parent area is protected by a numeric PIN. It is hashed in the settings table and the cookie is signed with `SESSION_SECRET`. Pick a long random secret.
 - The app talks to Pi-hole and UniFi over HTTPS but does not validate the controller's certificate (homelab self-signed reality). Keep that traffic on your LAN.
-- Don't reuse network-admin credentials for `UNIFI_USER` — make a dedicated account so you can rotate it.
+- Prefer a dedicated `UNIFI_API_KEY`; if you use `UNIFI_USER`, don't reuse network-admin credentials — make a dedicated account so you can rotate it.
 - **Back up `./data/chores.db`.** That single file holds your kid records, MAC mappings, completion history, gate log, and the parent PIN hash. It's the only stateful thing the app produces.
 
 ## Development
